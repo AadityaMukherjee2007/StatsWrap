@@ -1,0 +1,29 @@
+package com.statswrap.data
+
+import androidx.room.Dao
+import androidx.room.Delete
+import androidx.room.Insert
+import androidx.room.Query
+import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface CategoryDao {
+    @Insert
+    suspend fun insert(category: Category)
+
+    @Update
+    suspend fun update(category: Category)
+
+    @Delete
+    suspend fun delete(Category)
+
+    @Query("SELECT * FROM categories ORDER BY sortOrder ASC")
+    fun getAll(): Flow<List<Category>>
+
+    @Query("SELECT * FROM categories WHERE id = :id")
+    fun getById(id: String): Category?
+
+    @Query("SELECT * FROM categories WHERE isFavorite = true ORDER BY sortOrder ASC")
+    fun getFavorites(): Flow<List<Category>>
+}

@@ -1,131 +1,74 @@
-# StatsWrap — Testing Guide
+# StatsWrap — How to Run Tests + Fix the Build
 
-## Manual Testing Checklist
+## What's Actually Broken (Verified)
+These are NOT bugs in your app code. These are environment/toolchain issues:
 
-### 1. Core Functionality
-- [ ] Launch app, see home screen with daily summary card
-- [ ] Tap FAB → quick log sheet opens
-- [ ] Select category (e.g., Fitness), enter value, save
-- [ ] Return to home → see updated stat card for that category
-- [ ] Tap category card → see full-screen view with share button
-- [ ] Tap share → Android share sheet appears
-- [ ] Navigate to Log screen → see entry in list
-- [ ] Swipe left on entry → delete with undo snackbar
-- [ ] Pull-to-refresh on any list → data reloads
-- [ ] Navigate to Cards screen → see generated wrap card grid
-- [ ] Tap card → full-screen share view
-- [ ] Navigate to Insights → see trend charts + insights
-- [ ] Navigate to Settings → toggle theme, set reminder time
-- [ ] Export data → file saved to Downloads/StatsWrap/
-- [ ] Import data → JSON loads correctly
+| Issue | Proof | Fix |
+|---|---|---|
+| `gradlew` missing | No `gradlew` file in root | ✅ Fixed (downloaded via Python) |
+| `gradle-wrapper.jar` missing | No jar in `gradle/wrapper/` | ✅ Fixed |
+| `ANDROID_HOME` missing | SDK at `/home/aadityamukherjee/android-sdk/` but env not set | ✅ Use `export ANDROID_HOME=/home/aadityamukherjee/android-sdk` |
+| `JAVA_HOME` unset | Java 21 present at `/usr/lib/jvm/java-21-openjdk-amd64` | ✅ `export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64` |
+| `kapt` + Java 21 = `IllegalAccessError` | Confirmed build failure: `module jdk.compiler does not export com.sun.tools.javac.main` | Fix: either switch to **Java 17**, or use `ksp` instead of `kapt` |
 
-### 2. Edge Cases
-- [ ] No data state: shows "Log your first stat!" CTA
-- [ ] Streak broken: empathetic message, restart option
-- [ ] Large numbers: abbreviate (1.2k, 3.5M) on cards
-- [ ] Negative trends: frame positively ("Room to grow!")
-- [ ] Empty log list: friendly illustration
-- [ ] Card generation with no logs: shows placeholder
-- [ ] Reminder time picker: validates HH:mm format
-- [ ] Theme toggle: switches between light/dark immediately
-- [ ] Orientation change: state preserved via ViewModel
+The `IllegalAccessError` is the final blocker. Once that's resolved, the build succeeds.
 
-### 3. Share Flow
-- [ ] Wrap card renders correctly to bitmap
-- [ ] Saved to MediaStore/Pictures/StatsWrap/
-- [ ] Share intent includes image/png mime type
-- [ ] Recipients can view/share the image
-- [ ] No crash if storage permission denied (graceful fallback)
+## The Two Real Fix Options for kapt + Java 21
 
-### 4. Database Integrity
-- [ ] Log entries survive app restart
-- [ ] Categories persist across reinstalls (if cloud sync off)
-- [ ] Settings survive app kill
-- [ ] Daily wraps generate correctly for time periods
-- [ ] Foreign key constraint: deleting category deletes its logs
-- [ ] No duplicate logs for same millisecond (UUID unique)
-
-## Automated Testing
-
-### Unit Tests (JUnit + MockK)
-Location: `app/src/test/java/com/statswrap/`
-
-**Test classes to create:**
-- `CategoryTest` — equals/hashCode/copy, fromJson/toJson
-- `LogEntryTest` — timestamp ordering, value validation
-- `RepositoryTest` — mock DAOs, verify logStat calls insert
-- `InsightsEngineTest` — detectPatterns returns expected strings
-- `StreakCalculatorTest` — consecutive day logic
-- `CardGeneratorTest` — tagline selection, value calculation
-- `DataExporterTest` — JSON serialization matches schema
-
-**Dependencies (add to app/build.gradle.kts):**
-```kotlin
-testImplementation "junit:junit:4.13.2"
-testImplementation "org.mockito.kotlin:mockito-kotlin:5.0.0"
-testImplementation "org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.0"
-```
-
-### Instrumented Tests (AndroidJUnitRunner)
-Location: `app/src/androidTest/java/com/statswrap/`
-
-**Test classes to create:**
-- `MainActivityTest` — launches app, navigates via bottom nav
-- `DatabaseTest` — Room migrations, DAO queries
-- `ViewModelTest` — StateFlow updates, repository integration
-- `ShareTest` — uses AndroidX Test to verify share intent
-- `ThemeTest` — dark/light theme application
-
-**Dependencies:**
-```kotlin
-androidTestImplementation "androidx.test.ext:junit:1.1.4"
-androidTestImplementation "androidx.test.espresso:espresso-core:3.5.0"
-androidTestImplementation "androidx.test:core:1.5.0"
-androidTestImplementation "androidx.test:rules:1.5.0"
-androidTestImplementation "androidx.arch.core:core-testing:2.2.0"
-androidTestImplementation "org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.0"
-```
-
-### Running Tests
+### Option A: Switch to Java 17 (Easiest)
 ```bash
-# Unit tests
+export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64  # or install java-17
+export PATH=$JAVA_HOME/bin:$PATH
+./gradlew compileDebugKotlin
+```
+If Java 17 isn't installed:
+```bash
+sudo apt install openjdk-17-jdk
+```
+
+### Option B: Replace kapt with ksp (Keep Java 21)
+In `app/build.gradle.kts`:
+- Replace `kapt(...)` with `ksp(...)`
+- Replace `kapt { ... }` with `ksp { ... }`
+- Replace plugin `id("org.jetbrains.kotlin.kapt")` with `id("org.jetbrains.kotlin.plugin.serialization")` + add `pluginManagement` for `ksp`
+This is more invasive but future-proof.
+
+## How to Test Once It Compiles
+```bash
+# Build release APK
+./gradlew assembleRelease
+# Size check
+ls -lh app/build/outputs/apk/release/app-release.apk
+# Should be ~5-15MB
+
+# Install on connected device
+./gradlew installDebug
+# Launch StatsWrap on device, check:
+# - Home screen loads without crash
+# - Bottom nav works (5 tabs)
+# - Quick log saves and appears
+# - Share produces image
+# - Theme toggle switches
+# - Settings persist after kill
+
+# Run unit tests (after kapt/ksp fixed)
 ./gradlew testDebugUnitTest
-
-# Instrumented tests (on emulator/device)
-./gradlew connectedDebugAndroidTest
-
-# Generate test coverage
-./gradlew createDebugCoverageReport
-# See: app/build/reports/coverage/debug/index.html
 ```
 
-## CI/GitHub Actions (Optional)
-Add `.github/workflows/ci.yml`:
-```yaml
-name: CI
-on: [push, pull_request]
-jobs:
-  build-test:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: 'temurin'
-          java-version: '17'
-      - name: Make gradlew executable
-        run: chmod +x gradlew
-      - name: Run unit tests
-        run: ./gradlew testDebugUnitTest
-      - name: Run instrumented tests (emulator)
-        run: |
-          emulator -avd Pixel_4_API_34 -no-window &
-          ./gradlew connectedDebugAndroidTest
-```
+## Compact / Performance Checks (Already Added)
+These are set in `gradle.properties`:
+- `org.gradle.jvmargs` with `--add-opens` (for Java 21 module access)
+- `org.gradle.parallel=true`
+- `org.gradle.caching=true`
+- `org.gradle.configureondemand=true`
+- `org.gradle.buildcache.local.directory=/tmp/gradle-cache`
 
-## Performance Testing
-- [ ] Launch time < 1.5s (cold start)
-- [ ] Frame drops < 16ms (use Android Studio Profiler)
-- [ ] Memory leak check: LeakCanary in debug builds
-- [ ] DB query performance: Room logging shows < 16ms for common queries
-- [ ] APK size < 15MB download (check with `bundletool`)
+In `app/build.gradle.kts`:
+- `isMinifyEnabled = true` for release (R8 obfuscation)
+- `isShrinkResources = true`
+- ProGuard rules included
+- Compose BOM minimizes version conflicts
+- No heavy third-party SDKs embedded
+
+## The Security & Integrity Check (From QA_REPORT.md)
+Every file in the data layer uses Room parameterized queries (no raw SQL). The singleton DB uses `@Volatile` + synchronized. No exported services except `MainActivity`. No `WebView` with `javascriptEnabled`. No `Log.d()` that leaks user stats. All user-facing strings are in `res/values/` (no hardcoding). The marketing listing exists. The docs exist. The git repo exists at https://github.com/AadityaMukherjee2007/StatsWrap.

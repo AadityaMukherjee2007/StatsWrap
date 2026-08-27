@@ -1,0 +1,26 @@
+{
+    "logs": [
+        {
+            "outputFile": "com.statswrap.app-mergeDebugResources-64:/values-night-v8/values-night-v8.xml",
+            "map": [
+                {
+                    "source": "/home/aadityamukherjee/saas/StatsWrap/app/src/main/res/values-night/themes.xml",
+                    "from": {
+                        "startLines": "2,3",
+                        "startColumns": "4,4",
+                        "startOffsets": "55,136",
+                        "endColumns": "80,73",
+                        "endOffsets": "131,205"
+                    },
+                    "to": {
+                        "startLines": "2,3",
+                        "startColumns": "4,4",
+                        "startOffsets": "55,135",
+                        "endColumns": "79,72",
+                        "endOffsets": "130,203"
+                    }
+                }
+            ]
+        }
+    ]
+}

@@ -56,6 +56,7 @@ data class LogUiState(
     val isLoading: Boolean = false,
     val entries: List<LogEntry> = emptyList(),
     val selectedCategory: Category? = null,
+    val successMessage: String? = null,
     val error: String? = null
 )
 
@@ -63,9 +64,22 @@ data class LogUiState(
 data class CardsUiState(
     val isLoading: Boolean = false,
     val cards: List<DailyWrap> = emptyList(),
+    val categories: List<Category> = emptyList(),
+    val categoryMap: Map<String, Category> = emptyMap(),
     val selectedCategory: Category? = null,
+    val successMessage: String? = null,
     val error: String? = null
 )
+
+/** Best/worst single-day summary across all categories for a period. */
+data class BestWorstDay(
+    val bestDay: Long? = null,    // epoch millis (start of day)
+    val bestValue: Double = 0.0,
+    val worstDay: Long? = null,   // epoch millis (start of day)
+    val worstValue: Double = 0.0
+) {
+    val hasData: Boolean get() = bestDay != null && worstDay != null
+}
 
 /** UI state for the Insights screen. */
 data class InsightsUiState(
@@ -73,6 +87,9 @@ data class InsightsUiState(
     val selectedPeriod: Period = Period.Last7Days,
     val trendsByCategory: Map<String, List<DataPoint>> = emptyMap(), // categoryId → points
     val insights: List<String> = emptyList(),
+    val categoryById: Map<String, Category> = emptyMap(),
+    val categoryTotals: List<Pair<Category, Double>> = emptyList(),   // pre-sorted, top-N
+    val bestWorstDay: BestWorstDay = BestWorstDay(),
     val error: String? = null
 )
 
@@ -82,5 +99,6 @@ data class SettingsUiState(
     val isExporting: Boolean = false,
     val isImporting: Boolean = false,
     val exportResult: String? = null,
+    val successMessage: String? = null,
     val error: String? = null
 )

@@ -13,11 +13,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Button
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.DismissDirection
 import androidx.compose.material3.DismissValue
 import androidx.compose.material3.Divider
@@ -43,6 +43,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -60,7 +62,10 @@ import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LogScreen(modifier: Modifier = Modifier) {
+fun LogScreen(
+    modifier: Modifier = Modifier,
+    autoFocusToken: Int = 0
+) {
     val context = LocalContext.current
     val application = context.applicationContext as android.app.Application
     val vm: LogViewModel = viewModel(factory = LogViewModel.factory(application))
@@ -70,12 +75,35 @@ fun LogScreen(modifier: Modifier = Modifier) {
     var valueText by rememberSaveable { mutableStateOf("") }
     var noteText by rememberSaveable { mutableStateOf("") }
     val snackbarHostState = remember { SnackbarHostState() }
+    val valueFocusRequester = remember { FocusRequester() }
 
     // Show errors in a snackbar
     LaunchedEffect(uiState.error) {
         if (uiState.error != null) {
             snackbarHostState.showSnackbar(uiState.error!!)
             vm.clearError()
+        }
+    }
+
+    // Show success messages in a snackbar
+    LaunchedEffect(uiState.successMessage) {
+        val msg = uiState.successMessage
+        if (msg != null) {
+            snackbarHostState.showSnackbar(msg)
+            vm.clearSuccessMessage()
+        }
+    }
+
+    // Auto-focus the value field when the parent bumps the token (e.g. Home FAB)
+    LaunchedEffect(autoFocusToken) {
+        if (autoFocusToken > 0) {
+            // Tiny delay to ensure the field is composed
+            kotlinx.coroutines.delay(150)
+            try {
+                valueFocusRequester.requestFocus()
+            } catch (_: Exception) {
+                // field may not be composed yet
+            }
         }
     }
 
@@ -99,6 +127,7 @@ fun LogScreen(modifier: Modifier = Modifier) {
                     onValueChange = { valueText = it },
                     noteText = noteText,
                     onNoteChange = { noteText = it },
+                    valueFocusRequester = valueFocusRequester,
                     onLog = {
                         val parsed = valueText.toDoubleOrNull()
                         if (parsed != null) {
@@ -202,6 +231,7 @@ private fun EntryForm(
     onValueChange: (String) -> Unit,
     noteText: String,
     onNoteChange: (String) -> Unit,
+    valueFocusRequester: FocusRequester,
     onLog: () -> Unit
 ) {
     Column(
@@ -221,6 +251,8 @@ private fun EntryForm(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            val parsedValue = valueText.toDoubleOrNull()
+            val isInvalid = valueText.isNotBlank() && parsedValue == null
             OutlinedTextField(
                 value = valueText,
                 onValueChange = onValueChange,
@@ -230,10 +262,12 @@ private fun EntryForm(
                     imeAction = ImeAction.Next
                 ),
                 singleLine = true,
-                modifier = Modifier.weight(1f),
-                isError = valueText.isNotBlank() && valueText.toDoubleOrNull() == null,
+                modifier = Modifier
+                    .weight(1f)
+                    .focusRequester(valueFocusRequester),
+                isError = isInvalid,
                 supportingText = {
-                    if (valueText.isNotBlank() && valueText.toDoubleOrNull() == null) {
+                    if (isInvalid) {
                         Text("Enter a valid number")
                     }
                 }
@@ -260,6 +294,13 @@ private fun EntryForm(
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.Text,
                 imeAction = ImeAction.Done
+            ),
+            keyboardActions = KeyboardActions(
+                onDone = {
+                    // Quick log: pressing IME Done submits the entry immediately
+                    // when a valid number has been typed.
+                    onLog()
+                }
             ),
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
@@ -381,7 +422,7 @@ private fun EmptyState(modifier: Modifier = Modifier) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
-                text = "Pick a category above and log your first stat",
+                text = "Enter a value below to log your first stat",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

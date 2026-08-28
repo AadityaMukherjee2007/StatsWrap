@@ -53,7 +53,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.statswrap.data.Category
 import com.statswrap.data.DataPoint
+import com.statswrap.data.LogEntry
 import com.statswrap.data.Period
+import com.statswrap.ui.components.CategoryBarChart
+import com.statswrap.ui.components.StreakHeatmap
 import java.text.DecimalFormat
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -126,10 +129,84 @@ private fun InsightsContent(
             }
 
             else -> {
+                // Flat list of every log in the period so we can render the
+                // heatmap and the best/worst day card without an extra Flow.
+                val allEntries: List<LogEntry> = state.trendsByCategory
+                    .values
+                    .flatten()
+                    .map { LogEntry(categoryId = "", value = it.value, timestamp = it.timestamp) }
+
                 LazyColumn(
                     contentPadding = PaddingValues(bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
+                    // Category totals bar chart — top of the page.
+                    if (state.categoryTotals.isNotEmpty()) {
+                        item(key = "category_totals") {
+                            Card(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp),
+                                shape = RoundedCornerShape(16.dp),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.surface
+                                )
+                            ) {
+                                Column(modifier = Modifier.padding(16.dp)) {
+                                    CategoryBarChart(
+                                        totals = state.categoryTotals,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Streak heatmap — last 12 weeks of activity.
+                    if (allEntries.isNotEmpty()) {
+                        item(key = "streak_heatmap") {
+                            Card(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp),
+                                shape = RoundedCornerShape(16.dp),
+                                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.surface
+                                )
+                            ) {
+                                Column(modifier = Modifier.padding(16.dp)) {
+                                    Text(
+                                        text = "Activity",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(bottom = 12.dp)
+                                    )
+                                    StreakHeatmap(
+                                        entries = allEntries,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Best / worst day card.
+                    if (state.bestWorstDay.hasData) {
+                        item(key = "best_worst_day") {
+                            BestWorstDayCard(
+                                bestDay = state.bestWorstDay.bestDay,
+                                bestValue = state.bestWorstDay.bestValue,
+                                worstDay = state.bestWorstDay.worstDay,
+                                worstValue = state.bestWorstDay.worstValue,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp)
+                            )
+                        }
+                    }
+
                     // One card per category that has data
                     items(
                         items = state.trendsByCategory.entries.toList(),
@@ -138,6 +215,7 @@ private fun InsightsContent(
                         CategoryTrendCard(
                             categoryId = categoryId,
                             points = points,
+                            category = state.categoryById[categoryId],
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp)
@@ -207,10 +285,10 @@ private fun PeriodSelector(
 private fun CategoryTrendCard(
     categoryId: String,
     points: List<DataPoint>,
+    category: Category?,
     modifier: Modifier = Modifier
 ) {
     // Resolve category metadata (falls back gracefully for custom categories)
-    val category = Category.defaults.find { it.id == categoryId }
     val categoryName = category?.name ?: categoryId.replaceFirstChar { it.uppercase() }
     val categoryUnit = category?.unit ?: ""
     val categoryColor = category?.color?.let { Color(it) }
@@ -477,6 +555,97 @@ private fun DrawScope.drawLineChart(
             radius = 2f,
             center = Offset(xOf(pt.timestamp), yOf(pt.value))
         )
+    }
+}
+
+// ── Best/worst day card ───────────────────────────────────────────────────────
+
+@Composable
+private fun BestWorstDayCard(
+    bestDay: Long?,
+    bestValue: Double,
+    worstDay: Long?,
+    worstValue: Double,
+    modifier: Modifier = Modifier
+) {
+    if (bestDay == null || worstDay == null) return
+
+    val dayFmt = SimpleDateFormat("EEE MMM d", Locale.getDefault())
+    val bestColor = Color(0xFF4CAF50)
+    val worstColor = Color(0xFF9E9E9E)
+
+    Card(
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant
+        )
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = "Best & worst days",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(bottom = 12.dp)
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                DaySummary(
+                    label = "Best",
+                    date = dayFmt.format(Date(bestDay)),
+                    value = numFmt.format(bestValue),
+                    color = bestColor,
+                    modifier = Modifier.weight(1f)
+                )
+                DaySummary(
+                    label = "Worst",
+                    date = dayFmt.format(Date(worstDay)),
+                    value = numFmt.format(worstValue),
+                    color = worstColor,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DaySummary(
+    label: String,
+    date: String,
+    value: String,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        color = color.copy(alpha = 0.10f)
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = color,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMedium,
+                color = color,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = date,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 

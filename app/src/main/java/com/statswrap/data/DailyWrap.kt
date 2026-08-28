@@ -1,13 +1,25 @@
 package com.statswrap.data
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import org.json.JSONObject
 
 /**
  * Represents a generated "wrap" card for a category over a time period.
  */
-@Entity(tableName = "daily_wraps")
+@Entity(
+    tableName = "daily_wraps",
+    indices = [
+        // Composite index on the period range columns. The most common
+        // access pattern is "give me every wrap whose period overlaps
+        // [start, end]" — used by Insights trends and the cards gallery
+        // when the user filters by week/month. Room can use this index
+        // for the BETWEEN predicate on periodStart.
+        Index(value = ["periodStart", "periodEnd"]),
+        Index(value = ["categoryId", "periodStart"])
+    ]
+)
 data class DailyWrap(
     @PrimaryKey val id: String = java.util.UUID.randomUUID().toString(),
     val categoryId: String,

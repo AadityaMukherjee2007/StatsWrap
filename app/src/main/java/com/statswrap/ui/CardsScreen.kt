@@ -1,5 +1,6 @@
 package com.statswrap.ui
 
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +22,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.AutoGraph
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
@@ -28,6 +31,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
@@ -81,6 +85,17 @@ fun CardsScreen(modifier: Modifier = Modifier) {
         }
     }
 
+    // Show success messages (e.g. "Card created") in a snackbar
+    LaunchedEffect(uiState.successMessage) {
+        val msg = uiState.successMessage
+        if (msg != null) {
+            scope.launch {
+                snackbarHostState.showSnackbar(msg)
+                viewModel.clearSuccessMessage()
+            }
+        }
+    }
+
     Scaffold(
         modifier = modifier,
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -97,6 +112,7 @@ fun CardsScreen(modifier: Modifier = Modifier) {
         ) {
             // Category filter chips
             CategoryFilterRow(
+                categories = uiState.categories,
                 selectedCategory = uiState.selectedCategory,
                 onSelectCategory = { viewModel.filterByCategory(it) }
             )
@@ -127,8 +143,21 @@ fun CardsScreen(modifier: Modifier = Modifier) {
                         modifier = Modifier.fillMaxSize()
                     ) {
                         items(uiState.cards, key = { it.id }) { wrap ->
-                            val category = Category.defaults.find { it.id == wrap.categoryId }
-                            WrapCard(wrap = wrap, category = category)
+                            val category = uiState.categoryMap[wrap.categoryId]
+                            WrapCard(
+                                wrap = wrap,
+                                category = category,
+                                onShare = {
+                                    val text = viewModel.buildShareText(wrap)
+                                    val intent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, text)
+                                    }
+                                    context.startActivity(
+                                        Intent.createChooser(intent, "Share card")
+                                    )
+                                }
+                            )
                         }
                     }
                 }
@@ -138,6 +167,7 @@ fun CardsScreen(modifier: Modifier = Modifier) {
 
     if (showGenerateSheet) {
         GenerateCardSheet(
+            categories = uiState.categories,
             onDismiss = { showGenerateSheet = false },
             onGenerate = { categoryId ->
                 viewModel.generateCard(categoryId)
@@ -154,6 +184,7 @@ fun CardsScreen(modifier: Modifier = Modifier) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CategoryFilterRow(
+    categories: List<Category>,
     selectedCategory: Category?,
     onSelectCategory: (Category?) -> Unit
 ) {
@@ -169,7 +200,7 @@ private fun CategoryFilterRow(
             onClick = { onSelectCategory(null) },
             label = { Text("All") }
         )
-        Category.defaults.forEach { category ->
+        categories.forEach { category ->
             FilterChip(
                 selected = selectedCategory?.id == category.id,
                 onClick = { onSelectCategory(category) },
@@ -184,9 +215,19 @@ private fun CategoryFilterRow(
 // ---------------------------------------------------------------------------
 
 @Composable
-private fun WrapCard(wrap: DailyWrap, category: Category?) {
-    val bgColor = category?.let { Color(it.color) } ?: MaterialTheme.colorScheme.primaryContainer
-    val contentColor = if (bgColor.luminance() > 0.4f) Color(0xFF1A1A1A) else Color.White
+private fun WrapCard(wrap: DailyWrap, category: Category?, onShare: () -> Unit = {}) {
+    // Resolve category metadata; render a graceful fallback for unknown / custom
+    // categories that no longer have a Category record in the DB.
+    val resolvedName = category?.name
+        ?: wrap.categoryId.replaceFirstChar { it.uppercase() }
+    val resolvedUnit = category?.unit.orEmpty()
+    val bgColor = category?.let { Color(it.color) }
+        ?: MaterialTheme.colorScheme.surfaceVariant
+    val contentColor = if (category != null) {
+        if (bgColor.luminance() > 0.4f) Color(0xFF1A1A1A) else Color.White
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
 
     ElevatedCard(
         modifier = Modifier.fillMaxWidth(),
@@ -200,19 +241,58 @@ private fun WrapCard(wrap: DailyWrap, category: Category?) {
                 .padding(14.dp)
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                // Category name
-                Text(
-                    text = category?.name ?: "Unknown",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = contentColor.copy(alpha = 0.75f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                // Header: generic icon + category name (only show icon for fallback)
+                if (category == null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AutoGraph,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = contentColor.copy(alpha = 0.75f)
+                            )
+                            Text(
+                                text = resolvedName,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = contentColor.copy(alpha = 0.75f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        ShareIconButton(onShare = onShare, contentColor = contentColor)
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        // Category name
+                        Text(
+                            text = resolvedName,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = contentColor.copy(alpha = 0.75f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        ShareIconButton(onShare = onShare, contentColor = contentColor)
+                    }
+                }
 
                 // Main value
                 val valueText = formatValue(wrap.value)
-                val unitText = category?.unit.orEmpty()
+                val unitText = resolvedUnit
                 Text(
                     text = valueText,
                     style = MaterialTheme.typography.headlineSmall,
@@ -254,6 +334,21 @@ private fun WrapCard(wrap: DailyWrap, category: Category?) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ShareIconButton(onShare: () -> Unit, contentColor: Color) {
+    IconButton(
+        onClick = onShare,
+        modifier = Modifier.size(28.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Default.Share,
+            contentDescription = "Share card",
+            tint = contentColor.copy(alpha = 0.85f),
+            modifier = Modifier.size(16.dp)
+        )
     }
 }
 
@@ -304,6 +399,7 @@ private fun EmptyCardsState(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun GenerateCardSheet(
+    categories: List<Category>,
     onDismiss: () -> Unit,
     onGenerate: (categoryId: String) -> Unit
 ) {
@@ -333,7 +429,7 @@ private fun GenerateCardSheet(
                 modifier = Modifier.padding(bottom = 12.dp)
             )
 
-            Category.defaults.forEach { category ->
+            categories.forEach { category ->
                 val bgColor = Color(category.color)
                 val contentColor = if (bgColor.luminance() > 0.4f) Color(0xFF1A1A1A) else Color.White
 

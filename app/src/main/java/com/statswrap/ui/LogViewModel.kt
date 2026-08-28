@@ -36,10 +36,16 @@ class LogViewModel(
                 _categories.value = categories
                 val currentSelected = _uiState.value.selectedCategory
                 // Keep the selected category in sync if it still exists
-                val refreshedSelected = if (currentSelected != null) {
-                    categories.find { it.id == currentSelected.id } ?: currentSelected
-                } else {
-                    null
+                val refreshedSelected = when {
+                    currentSelected != null -> {
+                        categories.find { it.id == currentSelected.id } ?: currentSelected
+                    }
+                    categories.isNotEmpty() -> {
+                        // Auto-select the first category on first load so the
+                        // entry form is immediately visible to the user.
+                        categories.first()
+                    }
+                    else -> null
                 }
                 LogUiState(
                     isLoading = false,
@@ -60,10 +66,18 @@ class LogViewModel(
     }
 
     fun logEntry(value: Double, note: String?) {
-        val categoryId = _uiState.value.selectedCategory?.id ?: return
+        val category = _uiState.value.selectedCategory ?: return
+        val categoryId = category.id
+        val formattedValue = if (value == value.toLong().toDouble()) {
+            value.toLong().toString()
+        } else {
+            "%.2f".format(value).trimEnd('0').trimEnd('.')
+        }
+        val message = "Logged $formattedValue ${category.unit} of ${category.name}"
         viewModelScope.launch {
             try {
                 repository.logStat(categoryId, value, note?.takeIf { it.isNotBlank() })
+                _uiState.update { it.copy(successMessage = message) }
             } catch (e: Exception) {
                 _uiState.update { it.copy(error = e.message) }
             }
@@ -82,6 +96,10 @@ class LogViewModel(
 
     fun clearError() {
         _uiState.update { it.copy(error = null) }
+    }
+
+    fun clearSuccessMessage() {
+        _uiState.update { it.copy(successMessage = null) }
     }
 
     companion object {

@@ -1,6 +1,7 @@
 package com.statswrap.data
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import org.json.JSONObject
 import java.util.UUID
@@ -8,8 +9,13 @@ import java.util.UUID
 @Entity(
     tableName = "log_entries",
     indices = [
-        androidx.room.Index(value = ["categoryId"]),
-        androidx.room.Index(value = ["timestamp"])
+        // Composite index covering the most common access pattern:
+        // "all logs for category X, ordered by time desc" (getByCategory,
+        // streak calculation, range queries scoped to one category).
+        Index(value = ["categoryId", "timestamp"]),
+        // Standalone timestamp index for range queries that span all
+        // categories (Insights trends, daily-counts heatmap, period cards).
+        Index(value = ["timestamp"])
     ]
 )
 data class LogEntry(
@@ -18,7 +24,8 @@ data class LogEntry(
     val value: Double,
     val timestamp: Long, // epoch millis
     val note: String? = null,
-    val unit: String = "" // Optional unit display
+    val unit: String = "", // Optional unit display
+    val source: String = "manual" // v2 column: manual / quick-tile / future integrations
 ) {
     companion object {
         fun fromJson(json: String): LogEntry {
@@ -29,13 +36,15 @@ data class LogEntry(
             val timestamp = obj.getLong("timestamp")
             val note = if (obj.has("note") && !obj.isNull("note")) obj.getString("note") else null
             val unit = if (obj.has("unit") && !obj.isNull("unit")) obj.getString("unit") else ""
+            val source = if (obj.has("source") && !obj.isNull("source")) obj.getString("source") else "manual"
             return LogEntry(
                 id = id,
                 categoryId = categoryId,
                 value = value,
                 timestamp = timestamp,
                 note = note,
-                unit = unit
+                unit = unit,
+                source = source
             )
         }
 
@@ -51,6 +60,7 @@ data class LogEntry(
                 obj.put("note", JSONObject.NULL)
             }
             obj.put("unit", logEntry.unit)
+            obj.put("source", logEntry.source)
             return obj.toString()
         }
     }

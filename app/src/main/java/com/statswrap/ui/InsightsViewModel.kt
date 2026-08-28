@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.statswrap.data.BestWorstDay
 import com.statswrap.data.Category
 import com.statswrap.data.DataPoint
 import com.statswrap.data.InsightsUiState
@@ -17,7 +18,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -78,12 +78,27 @@ class InsightsViewModel(
                         period = period
                     )
 
+                    // Per-category totals (sorted desc, top 5) for the bar chart.
+                    val categoryTotals: List<Pair<Category, Double>> = trendsByCategory
+                        .mapNotNull { (id, points) ->
+                            val cat = categoryById[id] ?: return@mapNotNull null
+                            cat to points.sumOf { it.value }
+                        }
+                        .sortedByDescending { it.second }
+                        .take(TOP_CATEGORY_COUNT)
+
+                    // Best / worst single-day across all categories.
+                    val bestWorstDay = computeBestWorstDay(currentLogs)
+
                     _uiState.update {
                         it.copy(
                             isLoading = false,
                             selectedPeriod = period,
                             trendsByCategory = trendsByCategory,
                             insights = insights,
+                            categoryById = categoryById,
+                            categoryTotals = categoryTotals,
+                            bestWorstDay = bestWorstDay,
                             error = null
                         )
                     }
@@ -208,6 +223,8 @@ class InsightsViewModel(
     // ── Factory ───────────────────────────────────────────────────────────────
 
     companion object {
+        private const val TOP_CATEGORY_COUNT = 5
+
         fun factory(application: Application): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
@@ -217,5 +234,42 @@ class InsightsViewModel(
                     return InsightsViewModel(application, repo) as T
                 }
             }
+    }
+
+    /**
+     * Find the day (start-of-day millis) whose total value across all
+     * categories is highest, and the day with the lowest non-zero total.
+     * Returns an empty [BestWorstDay] when there is no data.
+     */
+    private fun computeBestWorstDay(entries: List<com.statswrap.data.LogEntry>): BestWorstDay {
+        if (entries.isEmpty()) return BestWorstDay()
+
+        val dailyTotals: Map<Long, Double> = entries
+            .groupBy { startOfDay(it.timestamp) }
+            .mapValues { (_, list) -> list.sumOf { it.value } }
+
+        val best = dailyTotals.maxByOrNull { it.value } ?: return BestWorstDay()
+        // Worst: smallest positive total so a 0-day isn't picked.
+        val worst = dailyTotals
+            .filter { it.value > 0.0 }
+            .minByOrNull { it.value }
+            ?: return BestWorstDay(bestDay = best.key, bestValue = best.value)
+
+        return BestWorstDay(
+            bestDay = best.key,
+            bestValue = best.value,
+            worstDay = worst.key,
+            worstValue = worst.value
+        )
+    }
+
+    private fun startOfDay(timestamp: Long): Long {
+        val cal = Calendar.getInstance()
+        cal.timeInMillis = timestamp
+        cal.set(Calendar.HOUR_OF_DAY, 0)
+        cal.set(Calendar.MINUTE, 0)
+        cal.set(Calendar.SECOND, 0)
+        cal.set(Calendar.MILLISECOND, 0)
+        return cal.timeInMillis
     }
 }

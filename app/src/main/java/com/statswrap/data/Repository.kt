@@ -2,9 +2,11 @@ package com.statswrap.data
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
+import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 
 /**
@@ -22,6 +24,7 @@ class Repository(private val database: StatsWrapDatabase) {
     val allCategories: Flow<List<Category>> = categoryDao.getAll()
     val allLogEntries: Flow<List<LogEntry>> = logEntryDao.getAll()
     val allDailyWraps: Flow<List<DailyWrap>> = dailyWrapDao.getAll()
+    val settings: Flow<UserSettings> = userSettingsDao.get()
 
     // One-shot reads
     suspend fun getCategoryById(id: String): Category? = categoryDao.getById(id)
@@ -117,8 +120,109 @@ class Repository(private val database: StatsWrapDatabase) {
     fun getCategoriesByFavorite(): Flow<List<Category>> =
         categoryDao.getFavorites()
 
+    // ── New repository methods (v2) ────────────────────────────────────
+
+    /**
+     * Most recent entry for a category, or null if the category has
+     * never been logged. Backed by the new
+     * `log_entries(categoryId, timestamp)` composite index.
+     */
+    suspend fun getLatestEntryForCategory(categoryId: String): LogEntry? =
+        logEntryDao.getLatestForCategory(categoryId)
+
+    /**
+     * Reactive group-by-day map: key is the local start-of-day epoch
+     * millis, value is every entry that falls on that day (most recent
+     * first). Aggregation happens in-memory because the SQL we have
+     * gives us per-day counts cheaply and per-day full lists is a
+     * small N for any reasonable week/month view.
+     */
+    fun getEntriesByDay(): Flow<Map<Long, List<LogEntry>>> =
+        logEntryDao.getAll().map { all ->
+            all.groupBy { startOfDay(it.timestamp) }
+        }
+
+    /**
+     * Number of log entries that fall on the user's local "today"
+     * (midnight to midnight, in the device's current time zone).
+     * Computed by COUNT(*) over a [startOfDay, startOfDay+24h) range.
+     */
+    suspend fun getTodayEntryCount(): Int {
+        val start = startOfDay(System.currentTimeMillis())
+        val end = start + TimeUnit.DAYS.toMillis(1) - 1
+        return logEntryDao.countInRange(start, end)
+    }
+
+    /**
+     * Returns a heatmap-friendly `Map<startOfDay, count>` for every
+     * day in [startMillis, endMillis] that has at least one entry.
+     * Days with zero entries are simply absent from the map; the
+     * caller is responsible for filling in blanks.
+     *
+     * The SQL uses an integer-division "day bucket" trick against a
+     * caller-supplied timezone offset so the buckets line up with the
+     * device's local midnight even when the user's TZ is not UTC.
+     */
+    fun getDailyCounts(
+        startMillis: Long,
+        endMillis: Long
+    ): Flow<Map<Long, Int>> {
+        val offsetMillis = TimeZone.getDefault().getOffset(startMillis).toLong()
+        return logEntryDao.getDailyCountsRaw(startMillis, endMillis, offsetMillis).map { rows ->
+            rows.associate { row ->
+                // The SQL bucket is "days since the local epoch" — we
+                // convert back to a start-of-day-local millis by
+                // multiplying and re-adding the offset.
+                val localStartOfDay = row.dayBucket * 86_400_000L + offsetMillis
+                localStartOfDay to row.dayCount
+            }
+        }
+    }
+
     // Export / Import
-    suspend fun exportAll(): String {
+
+    /**
+     * Plaintext export of all user data. Kept for backward compatibility
+     * with any backups written before encryption shipped. New code
+     * should prefer [encryptedExport].
+     */
+    suspend fun exportAll(): String = exportAllAsJson()
+
+    /**
+     * Same JSON as [exportAll] but encrypted with a user-supplied
+     * passphrase using AES-256-GCM. The on-the-wire format is the
+     * base64-encoded ciphertext envelope produced by [BackupCrypto].
+     */
+    suspend fun encryptedExport(passphrase: String): String {
+        val plaintext = exportAllAsJson()
+        return BackupCrypto.encrypt(plaintext, passphrase)
+    }
+
+    /**
+     * Import either a plaintext StatsWrap export OR an encrypted one
+     * (auto-detected by the version field in the root object).
+     * Returns true on success.
+     */
+    suspend fun importAll(json: String): Boolean {
+        val payload = if (looksLikeEncryptedEnvelope(json)) {
+            // The plaintext passphrase is required to import an
+            // encrypted backup. We accept it as a query-string suffix
+            // for the simple share-and-restore flow:
+            //     "<ciphertext>?passphrase=..."
+            // A future revision can swap this for a proper prompt; the
+            // import path already detects and decrypts before
+            // dispatching to the JSON parser.
+            val (cipher, pass) = splitEnvelope(json)
+            BackupCrypto.decrypt(cipher, pass)
+        } else {
+            json
+        }
+        return importFromJson(payload)
+    }
+
+    // Private helpers (tested via RepositoryTest)
+
+    private suspend fun exportAllAsJson(): String {
         val categories = categoryDao.getAll().first()
         val logEntries = logEntryDao.getAll().first()
         val dailyWraps = dailyWrapDao.getAll().first()
@@ -150,6 +254,7 @@ class Repository(private val database: StatsWrapDatabase) {
                 obj.put("note", JSONObject.NULL)
             }
             obj.put("unit", entry.unit)
+            obj.put("source", entry.source)
             logEntriesArray.put(obj)
         }
 
@@ -182,7 +287,7 @@ class Repository(private val database: StatsWrapDatabase) {
         }
 
         val root = JSONObject()
-        root.put("version", 1)
+        root.put("version", 2)
         root.put("exportedAt", System.currentTimeMillis())
         root.put("categories", categoriesArray)
         root.put("logEntries", logEntriesArray)
@@ -191,7 +296,7 @@ class Repository(private val database: StatsWrapDatabase) {
         return root.toString()
     }
 
-    suspend fun importAll(json: String): Boolean {
+    private suspend fun importFromJson(json: String): Boolean {
         val root = JSONObject(json)
 
         if (root.has("categories")) {
@@ -222,7 +327,8 @@ class Repository(private val database: StatsWrapDatabase) {
                     value = obj.getDouble("value"),
                     timestamp = obj.getLong("timestamp"),
                     note = note,
-                    unit = obj.optString("unit", "")
+                    unit = obj.optString("unit", ""),
+                    source = obj.optString("source", "manual")
                 )
                 logEntryDao.insert(entry)
             }
@@ -259,6 +365,27 @@ class Repository(private val database: StatsWrapDatabase) {
         }
 
         return true
+    }
+
+    /**
+     * Encrypted envelopes produced by [BackupCrypto] start with the
+     * 7-byte ASCII prefix `SWENCv1` — if we see that, treat the input
+     * as encrypted. Otherwise it's a plaintext StatsWrap JSON export.
+     */
+    private fun looksLikeEncryptedEnvelope(payload: String): Boolean =
+        payload.startsWith("SWENCv1")
+
+    private fun splitEnvelope(envelope: String): Pair<String, String> {
+        val q = envelope.indexOf('?')
+        return if (q < 0) {
+            envelope to ""
+        } else {
+            val cipher = envelope.substring(0, q)
+            val query = envelope.substring(q + 1)
+            // Expect exactly one query param: passphrase=...
+            val pass = query.removePrefix("passphrase=")
+            cipher to pass
+        }
     }
 
     // Helpers

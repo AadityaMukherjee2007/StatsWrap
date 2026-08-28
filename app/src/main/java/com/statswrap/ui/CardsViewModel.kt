@@ -30,7 +30,23 @@ class CardsViewModel(
     // All wraps from DB; filtered view is derived on state update
     private var allWraps: List<DailyWrap> = emptyList()
 
+    // Live categories from DB (default + custom). Keyed by id for O(1) lookup.
+    private var allCategories: List<Category> = emptyList()
+    private var categoryMap: Map<String, Category> = emptyMap()
+
     init {
+        viewModelScope.launch {
+            repository.allCategories
+                .catch { e ->
+                    _uiState.update { it.copy(isLoading = false, error = e.message) }
+                }
+                .collectLatest { categories ->
+                    allCategories = categories
+                    categoryMap = categories.associateBy { it.id }
+                    _uiState.update { it.copy(categoryMap = categoryMap, categories = allCategories) }
+                }
+        }
+
         viewModelScope.launch {
             repository.allDailyWraps
                 .catch { e ->
@@ -67,7 +83,7 @@ class CardsViewModel(
                 val periodEnd = now
 
                 val avg = repository.getAverageByCategory(categoryId) ?: 0.0
-                val category = Category.defaults.find { it.id == categoryId }
+                val category = categoryMap[categoryId]
                 val tagline = buildTagline(category, avg)
 
                 val wrap = DailyWrap(
@@ -79,11 +95,39 @@ class CardsViewModel(
                     tagline = tagline
                 )
                 repository.saveDailyWrap(wrap)
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        successMessage = "Card created"
+                    )
+                }
                 // allDailyWraps flow will update allWraps and re-apply filter automatically
             } catch (e: Exception) {
                 _uiState.update { it.copy(isLoading = false, error = e.message) }
             }
         }
+    }
+
+    fun clearSuccessMessage() {
+        _uiState.update { it.copy(successMessage = null) }
+    }
+
+    /**
+     * Builds a plain-text "share card" string for a wrap. Used by the share
+     * intent on each card. Bitmap rendering is a follow-up.
+     */
+    fun buildShareText(wrap: DailyWrap): String {
+        val category = categoryMap[wrap.categoryId]
+        val categoryName = category?.name ?: wrap.categoryId.replaceFirstChar { it.uppercase() }
+        val unit = category?.unit.orEmpty()
+        val formattedValue = if (wrap.value == wrap.value.toLong().toDouble()) {
+            wrap.value.toLong().toString()
+        } else {
+            "%.1f".format(wrap.value)
+        }
+        val valueAndUnit = if (unit.isBlank()) formattedValue else "$formattedValue$unit"
+        val taglinePart = if (wrap.tagline.isNotBlank()) " — ${wrap.tagline}" else ""
+        return "StatsWrap card: $categoryName $valueAndUnit$taglinePart"
     }
 
     private fun buildTagline(category: Category?, value: Double): String {

@@ -1,6 +1,8 @@
 package com.statswrap.ui
 
 import android.app.Application
+import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -8,11 +10,14 @@ import com.statswrap.data.Repository
 import com.statswrap.data.SettingsUiState
 import com.statswrap.data.StatsWrapDatabase
 import com.statswrap.data.UserSettings
+import com.statswrap.notifications.ReminderScheduler
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class SettingsViewModel(private val repository: Repository) : ViewModel() {
 
@@ -26,12 +31,17 @@ class SettingsViewModel(private val repository: Repository) : ViewModel() {
         }
     }
 
-    fun toggleNotifications() {
+    fun toggleNotifications(context: Context) {
         viewModelScope.launch {
             val current = _uiState.value.settings
             val updated = current.copy(notificationsEnabled = !current.notificationsEnabled)
             repository.saveSettings(updated)
             _uiState.update { it.copy(settings = updated) }
+            if (updated.notificationsEnabled) {
+                ReminderScheduler.schedule(context.applicationContext, updated.reminderTime)
+            } else {
+                ReminderScheduler.cancel(context.applicationContext)
+            }
         }
     }
 
@@ -53,15 +63,24 @@ class SettingsViewModel(private val repository: Repository) : ViewModel() {
         }
     }
 
-    fun setReminderTime(time: String) {
+    fun setReminderTime(time: String, context: Context) {
         viewModelScope.launch {
             val current = _uiState.value.settings
             val updated = current.copy(reminderTime = time)
             repository.saveSettings(updated)
             _uiState.update { it.copy(settings = updated) }
+            // If the alarm is currently on, re-schedule with the new time so
+            // the next fire is at the new hour:minute.
+            if (updated.notificationsEnabled) {
+                ReminderScheduler.schedule(context.applicationContext, updated.reminderTime)
+            }
         }
     }
 
+    /**
+     * Build the export JSON and store it in [SettingsUiState.exportResult].
+     * The Composable reads this and writes it to a user-picked URI via SAF.
+     */
     fun exportData() {
         viewModelScope.launch {
             _uiState.update { it.copy(isExporting = true) }
@@ -74,16 +93,33 @@ class SettingsViewModel(private val repository: Repository) : ViewModel() {
         }
     }
 
-    fun importData(json: String) {
+    /** Clear the cached export JSON once the Composable has written it out. */
+    fun clearExportResult() {
+        _uiState.update { it.copy(exportResult = null) }
+    }
+
+    /**
+     * Read JSON from the user-picked [uri] and import it.
+     */
+    fun importJson(uri: Uri, context: Context) {
         viewModelScope.launch {
             _uiState.update { it.copy(isImporting = true) }
             try {
+                val json = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        input.bufferedReader().readText()
+                    } ?: throw IllegalStateException("Could not open file")
+                }
                 repository.importAll(json)
-                _uiState.update { it.copy(isImporting = false) }
+                _uiState.update { it.copy(isImporting = false, successMessage = "Import complete") }
             } catch (e: Exception) {
                 _uiState.update { it.copy(isImporting = false, error = e.message) }
             }
         }
+    }
+
+    fun clearMessages() {
+        _uiState.update { it.copy(successMessage = null, error = null) }
     }
 
     companion object {

@@ -1,13 +1,26 @@
 package com.statswrap.data
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
 /**
  * Category of a stat that users can log. Predefined in [Companion] with
  * colors and units; users can also create their own.
  */
-@Entity(tableName = "categories")
+@Entity(
+    tableName = "categories",
+    indices = [
+        // Composite index covering the favorites query
+        // (WHERE isFavorite = 1 ORDER BY sortOrder ASC). Putting isFavorite
+        // first lets Room seek directly to the favorite cluster; sortOrder
+        // then avoids an in-memory sort.
+        Index(value = ["isFavorite", "sortOrder"]),
+        // Also keep sortOrder indexable for the all-categories query
+        // (ORDER BY sortOrder ASC) so both list and favorites are O(log n).
+        Index(value = ["sortOrder"])
+    ]
+)
 data class Category(
     @PrimaryKey val id: String = "",
     val name: String,

@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoGraph
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Book
@@ -31,8 +32,10 @@ import androidx.compose.material.icons.filled.Wallet
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -56,7 +59,10 @@ import com.statswrap.data.StreakInfo
 import java.util.Calendar
 
 @Composable
-fun HomeScreen(modifier: Modifier = Modifier) {
+fun HomeScreen(
+    modifier: Modifier = Modifier,
+    onQuickLogClick: () -> Unit = {}
+) {
     val context = LocalContext.current
     val db = StatsWrapDatabase.getInstance(context.applicationContext)
     val repository = Repository(db)
@@ -65,7 +71,16 @@ fun HomeScreen(modifier: Modifier = Modifier) {
     )
     val uiState by viewModel.uiState.collectAsState()
 
-    HomeContent(uiState = uiState, modifier = modifier)
+    Scaffold(
+        modifier = modifier,
+        floatingActionButton = {
+            FloatingActionButton(onClick = onQuickLogClick) {
+                Icon(Icons.Default.Add, contentDescription = "Quick log")
+            }
+        }
+    ) { innerPadding ->
+        HomeContent(uiState = uiState, modifier = Modifier.padding(innerPadding))
+    }
 }
 
 @Composable

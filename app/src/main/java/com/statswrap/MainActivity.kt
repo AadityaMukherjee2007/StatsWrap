@@ -28,6 +28,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.statswrap.ui.CardsScreen
+import com.statswrap.ui.HomeScreen
+import com.statswrap.ui.InsightsScreen
+import com.statswrap.ui.LogScreen
+import com.statswrap.ui.SettingsScreen
 import com.statswrap.ui.theme.StatsWrapTheme
 
 class MainActivity : ComponentActivity() {
@@ -87,20 +92,32 @@ private fun AppRoot() {
             }
         }
     ) { inner ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(inner),
-            contentAlignment = Alignment.Center
-        ) {
-            val title = when (tab) {
-                0 -> "Home — your day at a glance"
-                1 -> "Log a stat"
-                2 -> "Generated wrap cards"
-                3 -> "Insights & trends"
-                else -> "Settings"
-            }
-            Text(title, style = MaterialTheme.typography.headlineMedium)
+        when (tab) {
+            0 -> HomeScreen(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(inner)
+            )
+            1 -> LogScreen(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(inner)
+            )
+            2 -> CardsScreen(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(inner)
+            )
+            3 -> InsightsScreen(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(inner)
+            )
+            4 -> SettingsScreen(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(inner)
+            )
         }
     }
 }

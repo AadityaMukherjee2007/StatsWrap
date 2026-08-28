@@ -1,10 +1,8 @@
 plugins {
     id("com.android.application") version "8.2.0"
     id("org.jetbrains.kotlin.android") version "1.9.20"
-    id("org.jetbrains.kotlin.kapt") version "1.9.20"
-    id("com.google.dagger.hilt.android") version "2.48" apply false
-    id("com.google.gms.google-services") version "4.4.0" apply false
-    id("com.google.firebase.firebase-perf") version "1.4.2" apply false
+    id("com.google.devtools.ksp") version "1.9.20-1.0.14"
+    id("com.google.dagger.hilt.android") version "2.48"
 }
 
 android {
@@ -67,14 +65,14 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.7.0")
     implementation("androidx.navigation:navigation-compose:2.7.5")
 
-    // Room
+    // Room — ksp instead of kapt
     implementation("androidx.room:room-runtime:2.6.1")
     implementation("androidx.room:room-ktx:2.6.1")
-    kapt("androidx.room:room-compiler:2.6.1")
+    ksp("androidx.room:room-compiler:2.6.1")
 
-    // Hilt
+    // Hilt — ksp instead of kapt
     implementation("com.google.dagger:hilt-android:2.48")
-    kapt("com.google.dagger:hilt-compiler:2.48")
+    ksp("com.google.dagger:hilt-compiler:2.48")
     implementation("androidx.hilt:hilt-navigation-compose:1.1.0")
 
     // Firebase (optional, opt-in)
@@ -85,7 +83,7 @@ dependencies {
     // Material icons
     implementation("androidx.compose.material:material-icons-extended")
 
-    // Coroutines + serialization
+    // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.0")
 
     // DataStore (preferences) for subscription cache
@@ -95,8 +93,4 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.1.4")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.5.0")
-}
-
-kapt {
-    correctErrorTypes = true
 }

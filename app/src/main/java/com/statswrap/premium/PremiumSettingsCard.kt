@@ -1,6 +1,5 @@
 package com.statswrap.premium
 
-import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,6 +14,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,7 +24,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -38,8 +37,7 @@ fun PremiumSettingsCard(
     premiumManager: PremiumManager,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-    val status by premiumManager.status().collectAsStateWithLifecycleSafe()
+    val status by premiumManager.status().collectAsState(initial = SubscriptionStatus())
     val scope = rememberCoroutineScope()
     var showDialog by remember { mutableStateOf(false) }
 
@@ -48,10 +46,12 @@ fun PremiumSettingsCard(
         Spacer(Modifier.height(4.dp))
 
         if (status.isPaid) {
-            Text("You're on ${status.variantName ?: status.tier.name} 🎉",
-                style = MaterialTheme.typography.bodyMedium)
-            status.renewsAt?.let {
-                val date = SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).format(Date(it))
+            Text(
+                "You're on ${status.variantName ?: status.tier.name} 🎉",
+                style = MaterialTheme.typography.bodyMedium
+            )
+            status.renewsAt?.let { renewsAt ->
+                val date = SimpleDateFormat("MMM d, yyyy", Locale.getDefault()).format(Date(renewsAt))
                 Text("Renews on $date", style = MaterialTheme.typography.bodySmall)
             }
             Spacer(Modifier.height(8.dp))
@@ -69,7 +69,7 @@ fun PremiumSettingsCard(
             Text("Free tier", style = MaterialTheme.typography.bodyMedium)
             Text(
                 "5 categories, 10 cards/month, on-device only. " +
-                        "Upgrade for unlimited everything + cloud sync.",
+                    "Upgrade for unlimited everything + cloud sync.",
                 style = MaterialTheme.typography.bodySmall
             )
             Spacer(Modifier.height(8.dp))
@@ -111,8 +111,10 @@ private fun UpgradeDialog(
                 Text("$19.99 / year — save 44%", style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(12.dp))
                 Text("Team", fontWeight = FontWeight.SemiBold)
-                Text("$4.99 / month / seat — leaderboards + challenges",
-                    style = MaterialTheme.typography.bodySmall)
+                Text(
+                    "$4.99 / month / seat — leaderboards + challenges",
+                    style = MaterialTheme.typography.bodySmall
+                )
             }
         },
         confirmButton = {
@@ -128,11 +130,4 @@ private fun UpgradeDialog(
             TextButton(onClick = onDismiss) { Text("Maybe later") }
         }
     )
-}
-
-/** Compose helper that doesn't crash if status is empty. */
-@Composable
-private fun <T> kotlinx.coroutines.flow.StateFlow<T>.collectAsStateWithLifecycleSafe()
-    : androidx.compose.runtime.State<T> {
-    return androidx.lifecycle.compose.collectAsStateWithLifecycle(this)
 }

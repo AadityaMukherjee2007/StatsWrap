@@ -11,7 +11,7 @@ import dagger.hilt.android.HiltAndroidApp
 @HiltAndroidApp
 class StatsWrapApp : Application(), PremiumHost {
 
-    lateinit var premiumManager: PremiumManager
+    override lateinit var premiumManager: PremiumManager
         private set
 
     override fun onCreate() {

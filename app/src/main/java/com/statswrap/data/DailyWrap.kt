@@ -19,7 +19,7 @@ data class DailyWrap(
     companion object {
         fun fromJson(json: String): DailyWrap {
             // TODO: Implement
-            return DailyWrap()
+            return DailyWrap(categoryId = "", periodStart = 0L, periodEnd = 0L, value = 0.0)
         }
 
         fun toJson(wrap: DailyWrap): String {

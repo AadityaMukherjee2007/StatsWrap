@@ -22,7 +22,7 @@ data class LogEntry(
     companion object {
         fun fromJson(json: String): LogEntry {
             // TODO: Implement JSON parsing
-            return LogEntry()
+            return LogEntry(categoryId = "", value = 0.0, timestamp = 0L)
         }
 
         fun toJson(logEntry: LogEntry): String {

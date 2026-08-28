@@ -16,7 +16,7 @@ interface CategoryDao {
     suspend fun update(category: Category)
 
     @Delete
-    suspend fun delete(Category)
+    suspend fun delete(category: Category)
 
     @Query("SELECT * FROM categories ORDER BY sortOrder ASC")
     fun getAll(): Flow<List<Category>>

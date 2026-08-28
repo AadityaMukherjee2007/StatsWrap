@@ -1,83 +1,46 @@
-# StatsWrap ProGuard / R8 rules
-# Conservative rules to keep the build green under R8 minification.
+# ProGuard / R8 rules for StatsWrap
+# Conservative rules — keep what's known to break under minification.
 
-# ---------------------------------------------------------------------------
-# Room
-# ---------------------------------------------------------------------------
-# Room generates implementation classes that rely on reflection over @Entity
-# and @Dao classes. Keep all Room internals and any subclass of RoomDatabase.
+# ---------- Room ----------
 -keep class androidx.room.** { *; }
--keep class * extends androidx.room.RoomDatabase
+-keep class * extends androidx.room.RoomDatabase { *; }
 -keep @androidx.room.Entity class * { *; }
 -keep @androidx.room.Dao class * { *; }
--dontwarn androidx.room.paging.**
+-keep @androidx.room.Database class * { *; }
 
-# Our entities — Room requires field-name preservation for @ColumnInfo mappings.
--keep class com.statswrap.data.Category { *; }
--keep class com.statswrap.data.LogEntry { *; }
--keep class com.statswrap.data.DailyWrap { *; }
--keep class com.statswrap.data.UserSettings { *; }
+# Generated Room code (Impl suffix classes) is referenced via reflection.
+-keep class **_Impl { *; }
 
-# ---------------------------------------------------------------------------
-# Hilt / Dagger
-# ---------------------------------------------------------------------------
+# ---------- Hilt / Dagger ----------
 -keep class dagger.hilt.** { *; }
--keep class * extends dagger.hilt.android.HiltAndroidApp
--keep class * extends dagger.hilt.android.internal.managers.* { *; }
--keep,allowobfuscation,allowshrinking @dagger.hilt.android.lifecycle.HiltViewModel class *
--keep @dagger.hilt.android.AndroidEntryPoint class * { *; }
--dontwarn com.google.errorprone.annotations.**
--dontwarn javax.annotation.**
+-keep class * extends dagger.hilt.android.HiltAndroidApp { *; }
+-keep @dagger.hilt.android.lifecycle.HiltViewModel class * { *; }
+-keep class * extends dagger.hilt.android.internal.managers.** { *; }
+-keep class hilt_aggregated_deps.** { *; }
+-keep class dagger.hilt.internal.aggregatedroot.codegen.** { *; }
+-keep class dagger.hilt.android.internal.lifecycle.** { *; }
 
-# ---------------------------------------------------------------------------
-# Compose
-# ---------------------------------------------------------------------------
-# Most Compose rules ship in the default android-optimize.txt proguard file,
-# but a few extras are useful for runtime stability.
--keep class androidx.compose.runtime.** { *; }
--keepclassmembers class androidx.compose.runtime.** { *; }
--dontwarn androidx.compose.**
-
-# ---------------------------------------------------------------------------
-# Coroutines
-# ---------------------------------------------------------------------------
+# ---------- Kotlinx Coroutines ----------
+-dontwarn kotlinx.coroutines.**
 -keepnames class kotlinx.coroutines.internal.MainDispatcherFactory {}
 -keepnames class kotlinx.coroutines.CoroutineExceptionHandler {}
--keepclassmembers class kotlinx.coroutines.** {
-    volatile <fields>;
-}
--dontwarn kotlinx.coroutines.**
 
-# ---------------------------------------------------------------------------
-# DataStore (Preferences)
-# ---------------------------------------------------------------------------
--keep class androidx.datastore.preferences.protobuf.** { *; }
--dontwarn androidx.datastore.**
-
-# ---------------------------------------------------------------------------
-# Firebase (optional — only loaded if google-services.json is added)
-# ---------------------------------------------------------------------------
--dontwarn com.google.firebase.**
-
-# ---------------------------------------------------------------------------
-# Kotlin metadata — keep so reflection-based libs (Hilt, Room) still work
-# after R8 strips class names.
-# ---------------------------------------------------------------------------
+# ---------- Kotlin metadata ----------
 -keep class kotlin.Metadata { *; }
--keepattributes *Annotation*, InnerClasses, EnclosingMethod, Signature, Exceptions
+-keep class kotlin.reflect.** { *; }
 
-# ---------------------------------------------------------------------------
-# Standard Android keep rules
-# ---------------------------------------------------------------------------
-# Keep custom Views and View constructors used by reflection / XML inflation.
--keepclasseswithmembers class * {
-    public <init>(android.content.Context, android.util.AttributeSet);
+# ---------- Compose ----------
+-keep class androidx.compose.runtime.** { *; }
+-keepclassmembers class * {
+    @androidx.compose.runtime.Composable *;
 }
--keepclasseswithmembers class * {
-    public <init>(android.content.Context, android.util.AttributeSet, int);
-}
-# Keep enum values()/valueOf() for any Room TypeConverters using enums.
--keepclassmembers enum * {
-    public static **[] values();
-    public static ** valueOf(java.lang.String);
-}
+
+# ---------- Keep generic signatures for Retrofit-like reflective libs (future-proofing) ----------
+-keepattributes Signature
+-keepattributes InnerClasses
+-keepattributes EnclosingMethod
+-keepattributes *Annotation*
+
+# ---------- App entry points (referenced by manifest) ----------
+-keep public class com.statswrap.MainActivity { *; }
+-keep public class com.statswrap.StatsWrapApp { *; }

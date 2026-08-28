@@ -8,7 +8,6 @@ on:
 
 jobs:
   build:
-    name: Build, test, lint
     runs-on: ubuntu-latest
 
     steps:
@@ -21,41 +20,36 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          # accept all SDK licenses automatically
-          packages: |
-            platforms;android-34
-            build-tools;34.0.0
-            platform-tools
-
-      - name: Cache Gradle
+      - name: Cache Gradle wrapper
         uses: actions/cache@v4
         with:
           path: |
-            ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+            ~/.gradle/caches
+          key: ${{ runner.os }}-gradle-wrapper-${{ hashFiles('**/gradle-wrapper.properties') }}
           restore-keys: |
-            gradle-${{ runner.os }}-
+            ${{ runner.os }}-gradle-wrapper-
+            ${{ runner.os }}-gradle-
+
+      - name: Cache Gradle build dirs
+        uses: actions/cache@v4
+        with:
+          path: |
+            .gradle
+            app/build
+            build
+          key: ${{ runner.os }}-gradle-build-${{ hashFiles('**/*.gradle.kts', '**/gradle.properties', '**/libs.versions.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-build-
 
       - name: Make gradlew executable
         run: chmod +x ./gradlew
 
-      - name: Assemble debug APK
-        run: ./gradlew assembleDebug --no-daemon --stacktrace
+      - name: Assemble debug
+        run: ./gradlew assembleDebug
 
       - name: Run unit tests
-        run: ./gradlew testDebugUnitTest --no-daemon --stacktrace
+        run: ./gradlew testDebugUnitTest
 
       - name: Run lint
-        run: ./gradlew lintDebug --no-daemon --stacktrace
-
-      - name: Upload lint report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: lint-report
-          path: app/build/reports/lint-results-*.html
-          if-no-files-found: ignore
+        run: ./gradlew lintDebug

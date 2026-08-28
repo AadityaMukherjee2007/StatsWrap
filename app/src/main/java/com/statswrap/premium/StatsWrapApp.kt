@@ -1,6 +1,8 @@
 package com.statswrap.premium
 
 import android.app.Application
+import com.statswrap.data.StatsWrapDatabase
+import com.statswrap.notifications.NotificationChannels
 import dagger.hilt.android.HiltAndroidApp
 
 /**
@@ -16,6 +18,17 @@ class StatsWrapApp : Application(), PremiumHost {
 
     override fun onCreate() {
         super.onCreate()
+        // Eagerly build the Room database so its addCallback.onCreate() fires
+        // (and seeds default categories + settings) before any UI screen
+        // subscribes to a Flow. Without this, the first screen access would
+        // trigger the build — and any screen that briefly observed an empty
+        // list before the seed coroutine completed would show "no categories".
+        StatsWrapDatabase.getInstance(this)
+
+        // Create notification channels once at app startup. Channel creation
+        // is idempotent on API 26+ and a no-op on older devices.
+        NotificationChannels.createAll(this)
+
         // PremiumManager is Hilt-injected; the Hilt-generated component
         // will resolve it. We lazily pull from a holder so the host interface
         // works without DI gymnastics in Compose previews.

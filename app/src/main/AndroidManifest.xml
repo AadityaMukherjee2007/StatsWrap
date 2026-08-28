@@ -7,9 +7,14 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Optional: for reminder notifications -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- Daily reminder alarm: re-schedule after device reboot. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Post notifications on API 33+. Granted at runtime by MainActivity / SettingsScreen. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Firebase and other services configuration -->
     <application
+        android:name=".premium.StatsWrapApp"
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
@@ -32,6 +37,27 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Daily reminder alarm broadcast receiver. -->
+        <receiver
+            android:name=".notifications.ReminderReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.statswrap.action.DAILY_REMINDER" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Re-schedule reminders after device reboot / package update. -->
+        <receiver
+            android:name=".notifications.BootReceiver"
+            android:exported="true"
+            android:permission="android.permission.RECEIVE_BOOT_COMPLETED">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
     </application>
 

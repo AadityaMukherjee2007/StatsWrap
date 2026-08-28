@@ -3,7 +3,7 @@ package com.statswrap
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -26,15 +26,37 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.statswrap.ui.CardsScreen
+import com.statswrap.ui.HomeScreen
+import com.statswrap.ui.InsightsScreen
+import com.statswrap.ui.LogScreen
+import com.statswrap.ui.SettingsScreen
+import com.statswrap.ui.ThemeViewModel
 import com.statswrap.ui.theme.StatsWrapTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            StatsWrapTheme {
+            // Read the saved theme so the first frame already paints correctly
+            // after the user picks "Light" / "Dark" in Settings.
+            val application = applicationContext as android.app.Application
+            val themeVm: ThemeViewModel = viewModel(
+                factory = ThemeViewModel.factory(application)
+            )
+            val settings by themeVm.settings.collectAsStateWithLifecycle()
+            val systemDark = isSystemInDarkTheme()
+            val darkTheme = when (settings.theme) {
+                "light" -> false
+                "dark"  -> true
+                else    -> systemDark // "system" or anything unset
+            }
+
+            StatsWrapTheme(darkTheme = darkTheme) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
@@ -50,6 +72,10 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun AppRoot() {
     var tab by remember { mutableStateOf(0) }
+    // Bumped each time the user requests quick-log; LogScreen collects this
+    // and runs a LaunchedEffect to focus the value field.
+    var quickLogRequestTick by remember { mutableStateOf(0) }
+
     Scaffold(
         topBar = { TopAppBar(title = { Text("StatsWrap") }) },
         bottomBar = {
@@ -87,20 +113,37 @@ private fun AppRoot() {
             }
         }
     ) { inner ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(inner),
-            contentAlignment = Alignment.Center
-        ) {
-            val title = when (tab) {
-                0 -> "Home — your day at a glance"
-                1 -> "Log a stat"
-                2 -> "Generated wrap cards"
-                3 -> "Insights & trends"
-                else -> "Settings"
-            }
-            Text(title, style = MaterialTheme.typography.headlineMedium)
+        when (tab) {
+            0 -> HomeScreen(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(inner),
+                onQuickLogClick = {
+                    quickLogRequestTick += 1
+                    tab = 1
+                }
+            )
+            1 -> LogScreen(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(inner),
+                autoFocusToken = quickLogRequestTick
+            )
+            2 -> CardsScreen(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(inner)
+            )
+            3 -> InsightsScreen(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(inner)
+            )
+            4 -> SettingsScreen(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(inner)
+            )
         }
     }
 }

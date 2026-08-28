@@ -1,0 +1,5 @@
+# Android SDK location (varies by OS)
+# macOS: /Users/you/Library/Android/sdk
+# Linux: /home/you/Android/Sdk
+# Windows: C\:\\Users\\you\\AppData\\Local\\Android\\Sdk
+sdk.dir=/path/to/your/android-sdk
